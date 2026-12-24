@@ -2663,10 +2663,17 @@ class ClickService : AccessibilityService() {
         updatePanelState()
         updateBubbleIcon()  // v33: пузырь возвращается к серому play
         if (bringBackEditor) bringBackSettingsEditor()
-        if (cb != null) {
-            lastRecordResult = null
-            cb.invoke(result)
-        }
+        // ФИКС (симметрия с выбором точки, см. startPickPoint): НЕ обнуляем
+        // lastRecordResult после вызова колбэка. На части прошивок (MIUI/
+        // HyperOS) bringBackSettingsEditor создаёт НОВУЮ активность: колбэк
+        // при этом обновляет НЕВИДИМЫЙ старый экземпляр (его views и черновик),
+        // а новое окно в onCreate ещё восстанавливает черновик, записанный ДО
+        // записи (без действий) — и покажет ПУСТОЙ список. Если результат
+        // сохранён в lastRecordResult, новое окно заберёт его в onResume()
+        // через consumeRecordResult() и список не потеряется. Повторной
+        // выдачи не будет: consumeRecordResult() обнуляет результат при
+        // чтении, а startRecording() чистит его при старте новой сессии.
+        cb?.invoke(result)
     }
 
     /**
@@ -2821,7 +2828,19 @@ class ClickService : AccessibilityService() {
                     downTime = System.currentTimeMillis()
                     true
                 }
-                MotionEvent.ACTION_UP -> {
+                // ФИКС: ACTION_CANCEL обрабатываем КАК ЗАВЕРШЕНИЕ жеста, а не
+                // «прочий» event. Система шлёт CANCEL, когда касание украдено
+                // (системный жест навигации, палец у края экрана, переключение
+                // FLAG_NOT_TOUCHABLE оверлея во время живого предпросмотра,
+                // сторонний оверлей MIUI/HyperOS). Раньше такой тап НЕ
+                // записывался вовсе — пользователь совершал клики, а счётчик
+                // и итоговый список оставались ПУСТЫМИ. Все остальные
+                // оверлеи приложения (крестик, маркеры MTWS, пузырь) уже
+                // обрабатывают UP+CANCEL одинаково — теперь и запись тоже.
+                // Позиция в CANCEL-событии — последняя известная точка пальца:
+                // для тапа (dist < порога) берётся точка ACTION_DOWN, для
+                // свайпа — от неё до последней позиции.
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val upX = e.rawX; val upY = e.rawY
                     val dt = System.currentTimeMillis() - downTime
                     val dx = upX - downX; val dy = upY - downY

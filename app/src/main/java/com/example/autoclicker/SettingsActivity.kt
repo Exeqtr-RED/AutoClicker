@@ -1100,7 +1100,20 @@ class SettingsActivity : AppCompatActivity() {
             val etSec = row.findViewWithTag<EditText>("sec") ?: continue
             val min = etMin.text.toString().toLongOrNull() ?: 0L
             val sec = etSec.text.toString().toLongOrNull() ?: 0L
-            val v = min * 60_000L + sec * 1000L
+            // ФИКС (баг «сохранение макросов MTWS»): поля Мин/Сек показывают
+            // задержку С ОТБРОСОМ миллисекунд (delayMs/60000 и
+            // (delayMs%60000)/1000 — см. makeActionRow). Раньше сюда
+            // записывалось ровно min*60000+sec*1000: записанная пауза 350 мс
+            // отображалась как «0 сек» и при ЛЮБОМ сохранении/повороте экрана
+            // (buildPreset и onSaveInstanceState зовут этот коммит)
+            // перезаписывалась на 0 мс — весь ритм записанного макроса
+            // уничтожался. Теперь: если пользователь НЕ трогал поля (введённые
+            // мин/сек совпадают с усечённым отображением ТЕКУЩЕЙ задержки) —
+            // сохраняем исходное значение с миллисекундной точностью. Явная
+            // правка поля по-прежнему применяется как введено.
+            val cur = recordedActions[actionIdx].delayMs
+            val untouched = min == cur / 60_000L && sec == (cur % 60_000L) / 1000L
+            val v = if (untouched) cur else min * 60_000L + sec * 1000L
             recordedActions[actionIdx] = recordedActions[actionIdx]
                 .copy(delayMs = v.coerceIn(0L, MAX_DELAY_MS))
             actionIdx++
